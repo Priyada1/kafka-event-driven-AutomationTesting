@@ -1,0 +1,71 @@
+# Kafka Event-Driven Automation Testing
+
+Java-based Kafka automation using **Apache Kafka** and **TestNG**, with support for both **Zookeeper** and **KRaft** brokers.
+
+## Prerequisites
+
+- **Java 11+**
+- **Maven 3.6+**
+- A running Kafka broker (see [Kafka Setup Guide](docs/KAFKA_SETUP_GUIDE.md))
+
+**IDE (IntelliJ / Cursor):** If `KafkaProducerHelper` or other project classes don’t resolve, load the project as Maven: **right‑click `pom.xml` → Maven → Reload Project**. Ensure **`src/main/java`** is marked as **Sources** and **`src/test/java`** as **Test Sources**.
+
+## Project Structure
+
+```
+kafka-event-driven-AutomationTesting/
+├── docs/
+│   └── KAFKA_SETUP_GUIDE.md   # Kafka installation & run (Windows/Linux/Mac, Zookeeper + KRaft)
+├── src/
+│   ├── main/
+│   │   ├── java/com/kafka/automation/
+│   │   │   ├── config/
+│   │   │   │   └── KafkaConfig.java
+│   │   │   ├── KafkaProducerHelper.java
+│   │   │   └── KafkaConsumerHelper.java
+│   │   └── resources/
+│   │       └── logback.xml
+│   └── test/
+│       └── java/com/kafka/automation/
+│           └── KafkaProduceConsumeTest.java
+├── pom.xml
+└── README.md
+```
+
+## Kafka Setup
+
+1. Follow **[docs/KAFKA_SETUP_GUIDE.md](docs/KAFKA_SETUP_GUIDE.md)** to install and start Kafka (KRaft or Zookeeper).
+2. Ensure the broker is reachable at `localhost:9092` (or set `bootstrap.servers` in code/config).
+
+## Build & Run Tests
+
+**1. Start Kafka** (in a separate terminal; leave it running):
+
+```bash
+cd /path/to/kafka-event-driven-AutomationTesting
+./scripts/kafka.sh server-start
+```
+
+Or, if you use `KAFKA_HOME`: `$KAFKA_HOME/bin/kafka-server-start.sh $KAFKA_HOME/config/kraft/server.properties`
+
+**2. Run the test class:**
+
+```bash
+mvn clean test
+```
+
+Or run `KafkaProduceConsumeTest` from your IDE (TestNG). The test produces a message and consumes it via `localhost:9092`.
+
+Default bootstrap servers: `localhost:9092`. Override via `KafkaConfig` or constructor args in your tests.
+
+## Usage
+
+- **KafkaProducerHelper**: send String key/value messages to a topic.
+- **KafkaConsumerHelper**: subscribe to a topic and poll for records.
+- **KafkaConfig**: shared producer/consumer settings; works with both Zookeeper and KRaft.
+
+Tests are written with **TestNG** (`@Test`, `@BeforeMethod`, `@AfterMethod`). Run with `mvn test` or via your IDE’s TestNG support.
+
+## License
+
+Apache 2.0 (or your chosen license).
