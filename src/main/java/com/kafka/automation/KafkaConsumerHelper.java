@@ -34,13 +34,14 @@ public class KafkaConsumerHelper implements AutoCloseable {
 
     public void subscribe(String topic) {
         consumer.subscribe(Collections.singletonList(topic));
-        log.debug("Subscribed to topic: {}", topic);
+        log.debug("Consumer Subscribed to topic: {}", topic);
     }
 
     /**
      * Poll for records with the given timeout. Returns all records in the batch.
      */
     public List<ConsumerRecord<String, String>> poll(Duration timeout) {
+        log.info("polling started with time "+timeout);
         ConsumerRecords<String, String> records = consumer.poll(timeout);
         return StreamSupport.stream(records.spliterator(), false).collect(Collectors.toList());
     }

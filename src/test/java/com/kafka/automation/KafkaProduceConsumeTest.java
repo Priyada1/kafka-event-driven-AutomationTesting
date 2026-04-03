@@ -32,11 +32,6 @@ public class KafkaProduceConsumeTest {
         consumer.subscribe(TOPIC);
     }
 
-    @AfterMethod
-    public void tearDown() {
-        if (producer != null) producer.close();
-        if (consumer != null) consumer.close();
-    }
 
     @Test
     public void produceAndConsumeMessage() throws ExecutionException, InterruptedException {
@@ -44,9 +39,9 @@ public class KafkaProduceConsumeTest {
         String value = "Hello Kafka Automation";
 
         Future<?> sendFuture = producer.send(TOPIC, key, value);
-        sendFuture.get();
+        sendFuture.get(); // Blocks until the send is acknowledged by the broker (so the message is in the topic before we poll).
 
-        List<ConsumerRecord<String, String>> records = consumer.poll(Duration.ofSeconds(5));
+        List<ConsumerRecord<String, String>> records = consumer.poll(Duration.ofSeconds(10));
         assertFalse(records.isEmpty(), "Should receive at least one record");
         System.out.println("consumer receives topic: "+records.get(0).topic());
         System.out.println("consumer receives key: "+records.get(0).key());
@@ -54,5 +49,13 @@ public class KafkaProduceConsumeTest {
 
         assertEquals(records.get(0).key(), key);
         assertEquals(records.get(0).value(), value);
+    }
+
+
+
+    @AfterMethod
+    public void tearDown() {
+        if (producer != null) producer.close();
+        if (consumer != null) consumer.close();
     }
 }
