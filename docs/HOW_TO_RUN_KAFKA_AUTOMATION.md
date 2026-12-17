@@ -66,20 +66,41 @@ The test code is the same in both modes: it connects to `localhost:9092` either 
 
 ## Before you start
 
-You need Java and either Maven or IntelliJ IDEA. Kafka itself is downloaded by a script in the project, so you do not install it by hand.
+You need Java and either Maven or IntelliJ IDEA. For Kafka itself you need **either** Docker (easiest) **or** the local Kafka install that a project script downloads for you.
 
 | What | Version | How to check |
 | --- | --- | --- |
 | Java (JDK) | 11 or newer | `java -version` |
 | Maven | 3.6 or newer (or run the test from IntelliJ) | `mvn -version` |
-| curl and tar | Any | Already on Mac and Linux |
-| Internet access | Needed once | Downloads Kafka 3.9.0 (about 120 MB) |
+| Docker (option A) | Docker Desktop, Colima or any Docker engine | `docker info` |
+| curl and tar (option B) | Any | Already on Mac and Linux |
+| Internet access | Needed once | Downloads the Kafka image or Kafka 3.9.0 (about 120 MB) |
 
 On Windows, use `scripts/kraft-setup.bat` and the steps in [KAFKA_SETUP_GUIDE.md](KAFKA_SETUP_GUIDE.md) instead of the `.sh` scripts.
 
+## Choosing the broker: Docker or local
+
+The tests pick a broker automatically, using [Testcontainers](https://testcontainers.com/):
+
+- **Docker is running:** each test run starts a fresh Kafka container (`apache/kafka:3.9.0`, KRaft mode), uses it, and removes it at the end. Nothing to install or start by hand, and every run starts with an empty topic.
+- **No Docker:** the tests use the local broker at `localhost:9092`, which you start yourself (steps below). The log says `Docker is not available, so no Kafka container was started`.
+
+You can force a choice with `-Dkafka.mode` (or the `KAFKA_MODE` environment variable):
+
+| Command | What it does |
+| --- | --- |
+| `mvn clean test` | `auto` (default): container if Docker is available, otherwise `localhost:9092` |
+| `mvn clean test -Dkafka.mode=container` | Always use a container; fail if Docker is missing. Use this in CI |
+| `mvn clean test -Dkafka.mode=external` | Never start a container; use `localhost:9092` |
+| `mvn clean test -Dkafka.bootstrap.servers=host:9092` | Use the broker at that address (implies `external`) |
+
+The code for this is in `src/test/java/com/kafka/automation/support/KafkaTestEnvironment.java`.
+
 ## How to run it
 
-Run these commands from the project folder. Step 1 is needed only the first time; after that, start at step 2.
+**With Docker running**, just run the tests: `mvn clean test`. The first run downloads the Kafka image, which takes a minute.
+
+**Without Docker**, run these commands from the project folder. Step 1 is needed only the first time; after that, start at step 2.
 
 1. **Install Kafka (first time only).** This downloads Kafka 3.9.0 into a `.kafka/` folder inside the project and prepares its storage.
 
@@ -118,9 +139,9 @@ Run these commands from the project folder. Step 1 is needed only the first time
 
 Each test run sends one message with a unique key, then waits up to 30 seconds for that exact message to come back. TestNG runs these steps in order:
 
-1. **Set up (`@BeforeMethod`).** The test creates a producer and a consumer. The consumer gets a new group name for every run, `automation-test-group-<random id>`, so nothing remembered from earlier runs affects it. It then subscribes to `automation-test-topic`.
+1. **Set up (`@BeforeMethod`).** The test gets the broker address from `KafkaTestEnvironment`, which starts a Kafka container on the first test if Docker is available. It then creates a producer and a consumer. The consumer gets a new group name for every run, `automation-test-group-<random id>`, so nothing remembered from earlier runs affects it. It then subscribes to `automation-test-topic`.
 2. **Build the message.** The key is `test-key-<random id>`, unique to this run. The value is `Hello Kafka Automation`.
-3. **Send it.** The producer sends the message to `automation-test-topic` on `localhost:9092`. The test waits until the broker confirms the message is stored (`acks=all`, up to 3 retries). If the topic does not exist yet, the broker creates it automatically.
+3. **Send it.** The producer sends the message to `automation-test-topic` on the chosen broker. The test waits until the broker confirms the message is stored (`acks=all`, up to 3 retries). If the topic does not exist yet, the broker creates it automatically.
 4. **Receive it.** The consumer calls `pollUntil`, which asks the broker for new messages every 0.5 seconds. Because the group is new, it reads the topic from the oldest message (`auto.offset.reset=earliest`).
 5. **Find the right message.** `pollUntil` skips any message whose key is not this run's key, such as messages left by earlier runs. It stops as soon as the matching key arrives, or after 30 seconds.
 6. **Check it.** The test asserts that a message was found and that its key and value match what was sent.
@@ -192,6 +213,8 @@ On the very first run you may also see a warning containing `UNKNOWN_TOPIC_OR_PA
 | Install script stops with `Download failed` | No internet, or the download address is unavailable | Check your connection and run the script again |
 | Test hangs, then fails with `Did not receive message with key …` | The broker is not running | Start it with `./scripts/kafka.sh server-start` and wait for `Kafka Server started` |
 | `Connection to node -1 (localhost:9092) could not be established` | Same as above, or the broker uses another port | Start the broker, or change `DEFAULT_BOOTSTRAP_SERVERS` in `KafkaConfig.java` |
+| `Could not find a valid Docker environment` | `-Dkafka.mode=container` was used but Docker is not running | Start Docker (`docker info` should work), or drop the flag to fall back to the local broker |
+| First Docker run is slow | The `apache/kafka:3.9.0` image is downloading | Wait; later runs reuse the image and start in a few seconds |
 | `mvn: command not found` | Maven is not installed | Install Maven, or run the test from IntelliJ |
 | IntelliJ cannot find `KafkaProducerHelper` | The project is not loaded as Maven | Right-click `pom.xml`, then Maven, then Reload Project |
 | Broker will not start after a computer restart | Its storage in `/tmp/kraft-combined-logs` was cleared | Run `KAFKA_HOME=$PWD/.kafka ./scripts/kraft-setup.sh` once, then start the broker again |

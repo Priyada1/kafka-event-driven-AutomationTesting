@@ -1,5 +1,6 @@
 package com.kafka.automation;
 
+import com.kafka.automation.support.KafkaTestEnvironment;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -16,7 +17,8 @@ import static org.testng.Assert.assertTrue;
 
 /**
  * Basic Kafka automation test: produce a message and consume it.
- * Requires a running Kafka broker (Zookeeper or KRaft) at localhost:9092.
+ * Runs against a Kafka container when Docker is available, otherwise against a broker at
+ * localhost:9092. See {@link KafkaTestEnvironment} for how to choose.
  */
 public class KafkaProduceConsumeTest {
 
@@ -29,9 +31,11 @@ public class KafkaProduceConsumeTest {
 
     @BeforeMethod
     public void setUp() {
-        producer = new KafkaProducerHelper();
+        // A Kafka container if Docker is available, otherwise the local broker (see KafkaTestEnvironment).
+        String bootstrapServers = KafkaTestEnvironment.bootstrapServers();
+        producer = new KafkaProducerHelper(bootstrapServers);
         // Fresh group per run so no committed offsets or leftovers from earlier runs affect this one.
-        consumer = new KafkaConsumerHelper(GROUP_PREFIX + UUID.randomUUID());
+        consumer = new KafkaConsumerHelper(bootstrapServers, GROUP_PREFIX + UUID.randomUUID());
         consumer.subscribe(TOPIC);
     }
 
