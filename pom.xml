@@ -17,6 +17,8 @@
         <maven.compiler.target>11</maven.compiler.target>
         <kafka.version>3.6.1</kafka.version>
         <testng.version>7.8.0</testng.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
+        <jackson.version>2.23.1</jackson.version>
     </properties>
 
     <dependencies>
@@ -27,6 +29,14 @@
             <groupId>org.apache.kafka</groupId>
             <artifactId>kafka-clients</artifactId>
             <version>3.7.0</version>
+        </dependency>
+
+        <!-- Jackson: turns event objects (e.g. OrderEvent) into JSON message values and back.
+             Stays on 2.x because Jackson 3 needs Java 17. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
         </dependency>
 
         <!-- SLF4J + Logback for logging -->
@@ -46,6 +56,15 @@
             <groupId>org.testng</groupId>
             <artifactId>testng</artifactId>
             <version>${testng.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Testcontainers: starts a throwaway Kafka broker in Docker for tests.
+             1.21.x is the last line that supports Java 11 (2.x needs Java 17). -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>kafka</artifactId>
+            <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

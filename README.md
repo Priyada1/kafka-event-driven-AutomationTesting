@@ -41,6 +41,10 @@ kafka-event-driven-AutomationTesting/
 
 ## Build & Run Tests
 
+**With Docker running:** just run `mvn clean test`. Testcontainers starts a throwaway Kafka (`apache/kafka:3.9.0`) for the run and removes it afterwards.
+
+**Without Docker,** the tests fall back to a local broker at `localhost:9092`:
+
 **1. Start Kafka** (in a separate terminal; leave it running):
 
 ```bash
@@ -58,12 +62,14 @@ mvn clean test
 
 Or run `KafkaProduceConsumeTest` from your IDE (TestNG). The test produces a message and consumes it via `localhost:9092`.
 
-Default bootstrap servers: `localhost:9092`. Override via `KafkaConfig` or constructor args in your tests.
+Choose the broker with `-Dkafka.mode=auto|container|external` (default `auto`), or point at any broker with `-Dkafka.bootstrap.servers=host:port`. Use `-Dkafka.mode=container` in CI so a missing Docker fails the build instead of falling back. Details: [docs/HOW_TO_RUN_KAFKA_AUTOMATION.md](docs/HOW_TO_RUN_KAFKA_AUTOMATION.md#choosing-the-broker-docker-or-local).
 
 ## Usage
 
-- **KafkaProducerHelper**: send String key/value messages to a topic.
-- **KafkaConsumerHelper**: subscribe to a topic and poll for records.
+- **KafkaProducerHelper**: send String key/value messages to a topic, optionally with headers; `sendJson` sends an event object as JSON.
+- **KafkaConsumerHelper**: subscribe to a topic, poll until an expected record arrives (`pollUntil`), and read headers (`header`).
+- **KafkaJson**: convert event objects to JSON and back; rejects unknown fields so contract changes fail tests.
+- **OrderEvent**: example business event used by `OrderEventTest` (JSON value plus `correlationId`, `eventType` and `contentType` headers).
 - **KafkaConfig**: shared producer/consumer settings; works with both Zookeeper and KRaft.
 
 Tests are written with **TestNG** (`@Test`, `@BeforeMethod`, `@AfterMethod`). Run with `mvn test` or via your IDE’s TestNG support.
