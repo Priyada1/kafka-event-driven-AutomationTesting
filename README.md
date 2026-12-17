@@ -2,6 +2,8 @@
 
 Java-based Kafka automation using **Apache Kafka** and **TestNG**, with support for both **Zookeeper** and **KRaft** brokers.
 
+New here? Start with **[docs/HOW_TO_RUN_KAFKA_AUTOMATION.md](docs/HOW_TO_RUN_KAFKA_AUTOMATION.md)**: step-by-step run instructions, how the test flows, how it verifies the result, and a flow diagram.
+
 ## Prerequisites
 
 - **Java 11+**

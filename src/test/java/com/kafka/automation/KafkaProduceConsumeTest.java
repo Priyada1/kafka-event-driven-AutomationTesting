@@ -6,12 +6,13 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import java.time.Duration;
-import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
 /**
  * Basic Kafka automation test: produce a message and consume it.
@@ -20,7 +21,8 @@ import static org.testng.Assert.assertFalse;
 public class KafkaProduceConsumeTest {
 
     private static final String TOPIC = "automation-test-topic";
-    private static final String GROUP = "automation-test-group";
+    private static final String GROUP_PREFIX = "automation-test-group-";
+    private static final Duration RECEIVE_TIMEOUT = Duration.ofSeconds(30);
 
     private KafkaProducerHelper producer;
     private KafkaConsumerHelper consumer;
@@ -28,7 +30,8 @@ public class KafkaProduceConsumeTest {
     @BeforeMethod
     public void setUp() {
         producer = new KafkaProducerHelper();
-        consumer = new KafkaConsumerHelper(GROUP);
+        // Fresh group per run so no committed offsets or leftovers from earlier runs affect this one.
+        consumer = new KafkaConsumerHelper(GROUP_PREFIX + UUID.randomUUID());
         consumer.subscribe(TOPIC);
     }
 
@@ -40,19 +43,24 @@ public class KafkaProduceConsumeTest {
 
     @Test
     public void produceAndConsumeMessage() throws ExecutionException, InterruptedException {
-        String key = "test-key";
+        // Unique per run, so we only ever match the message this run sent.
+        String key = "test-key-" + UUID.randomUUID();
         String value = "Hello Kafka Automation";
 
         Future<?> sendFuture = producer.send(TOPIC, key, value);
         sendFuture.get();
 
-        List<ConsumerRecord<String, String>> records = consumer.poll(Duration.ofSeconds(5));
-        assertFalse(records.isEmpty(), "Should receive at least one record");
-        System.out.println("consumer receives topic: "+records.get(0).topic());
-        System.out.println("consumer receives key: "+records.get(0).key());
-        System.out.println("consumer receives value: "+records.get(0).value());
+        Optional<ConsumerRecord<String, String>> received =
+                consumer.pollUntil(r -> key.equals(r.key()), RECEIVE_TIMEOUT);
+        assertTrue(received.isPresent(),
+                "Did not receive message with key " + key + " within " + RECEIVE_TIMEOUT);
 
-        assertEquals(records.get(0).key(), key);
-        assertEquals(records.get(0).value(), value);
+        ConsumerRecord<String, String> record = received.get();
+        System.out.println("consumer receives topic: " + record.topic());
+        System.out.println("consumer receives key: " + record.key());
+        System.out.println("consumer receives value: " + record.value());
+
+        assertEquals(record.key(), key);
+        assertEquals(record.value(), value);
     }
 }

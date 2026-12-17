@@ -43,7 +43,7 @@ cd "$WORK_DIR"
 
 if [ ! -f "$ARCHIVE" ]; then
   echo "Downloading $ARCHIVE..."
-  curl -sL -o "$ARCHIVE" "$DOWNLOAD_URL" || {
+  curl -fsSL -o "$ARCHIVE" "$DOWNLOAD_URL" || {
     echo "Download failed. Try manually: curl -OL $DOWNLOAD_URL"
     exit 1
   }
