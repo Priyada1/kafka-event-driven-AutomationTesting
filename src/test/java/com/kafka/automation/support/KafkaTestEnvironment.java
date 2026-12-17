@@ -1,12 +1,17 @@
 package com.kafka.automation.support;
 
 import com.kafka.automation.config.KafkaConfig;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.kafka.KafkaContainer;
 
+import java.time.Duration;
 import java.util.Locale;
+import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Decides which Kafka broker the tests talk to, once per test run (JVM).
@@ -33,15 +38,30 @@ public final class KafkaTestEnvironment {
     /** Same Kafka version as scripts/install-kafka.sh; the apache/kafka image runs in KRaft mode. */
     public static final String KAFKA_IMAGE = "apache/kafka:3.9.0";
 
+    /** How long to wait for an external broker to answer before giving up. */
+    private static final Duration REACHABLE_TIMEOUT = Duration.ofSeconds(5);
+
     private static KafkaContainer container;
     private static String bootstrapServers;
+    private static String unreachableMessage;
 
     private KafkaTestEnvironment() {}
 
-    /** Address of the broker for this test run, starting a container first if needed. */
+    /**
+     * Address of the broker for this test run, starting a container first if needed.
+     * An external broker is checked once; if it can't be reached, every test fails fast with a
+     * clear message instead of each one waiting 60 seconds for a vague Kafka timeout.
+     */
     public static synchronized String bootstrapServers() {
+        if (unreachableMessage != null) {
+            throw new IllegalStateException(unreachableMessage);
+        }
         if (bootstrapServers == null) {
-            bootstrapServers = resolve();
+            String servers = resolve();
+            if (container == null) {
+                checkReachable(servers);
+            }
+            bootstrapServers = servers;
         }
         return bootstrapServers;
     }
@@ -75,6 +95,22 @@ public final class KafkaTestEnvironment {
             default:
                 throw new IllegalArgumentException(
                         "Unknown kafka.mode '" + mode + "'. Use auto, container or external.");
+        }
+    }
+
+    private static void checkReachable(String servers) {
+        Properties props = new Properties();
+        props.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, servers);
+        props.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, (int) REACHABLE_TIMEOUT.toMillis());
+        props.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, (int) REACHABLE_TIMEOUT.toMillis());
+        try (Admin admin = Admin.create(props)) {
+            int brokers = admin.describeCluster().nodes().get(REACHABLE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).size();
+            log.info("Kafka broker reachable at {} ({} node(s))", servers, brokers);
+        } catch (Exception e) {
+            unreachableMessage = "No Kafka broker is reachable at " + servers + " (checked for "
+                    + REACHABLE_TIMEOUT.toSeconds() + " s). Start one with ./scripts/kafka.sh server-start, "
+                    + "or start Docker so the tests can run Kafka in a container.";
+            throw new IllegalStateException(unreachableMessage, e);
         }
     }
 
