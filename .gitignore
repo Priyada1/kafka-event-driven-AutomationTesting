@@ -43,3 +43,4 @@ Thumbs.db
 
 # Local Kafka install (scripts/install-kafka.sh)
 .kafka/
+.kafka.tmp.*/
