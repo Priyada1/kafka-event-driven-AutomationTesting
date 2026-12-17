@@ -1,0 +1,154 @@
+# Kafka automation framework: how to run and how it works
+
+## What this framework does
+
+The framework checks that Kafka works end to end: it sends one message to a topic and confirms the same message comes back out. It is a Java project that uses Maven, TestNG and the Kafka client library (`kafka-clients` 3.7.0).
+
+Four files do the work:
+
+| Part | File | Job |
+| --- | --- | --- |
+| Settings | `src/main/java/com/kafka/automation/config/KafkaConfig.java` | Holds the broker address (`localhost:9092`) and the producer and consumer settings |
+| Producer helper | `src/main/java/com/kafka/automation/KafkaProducerHelper.java` | Sends a message (a key and a value) to a topic |
+| Consumer helper | `src/main/java/com/kafka/automation/KafkaConsumerHelper.java` | Reads messages from a topic and waits until the expected one arrives |
+| Test | `src/test/java/com/kafka/automation/KafkaProduceConsumeTest.java` | Uses the two helpers to send, receive and check one message |
+
+**Key words used in this document**
+
+- **Broker:** the Kafka server that stores messages. Here it runs on your own computer at `localhost:9092`.
+- **Topic:** a named channel that messages are written to. The test uses `automation-test-topic`.
+- **Key and value:** each message has a key (a label) and a value (the content).
+- **Producer:** the code that sends messages. **Consumer:** the code that reads them.
+- **Consumer group:** a name the consumer uses so Kafka can remember how far it has read.
+
+## Before you start
+
+You need Java and either Maven or IntelliJ IDEA. Kafka itself is downloaded by a script in the project, so you do not install it by hand.
+
+| What | Version | How to check |
+| --- | --- | --- |
+| Java (JDK) | 11 or newer | `java -version` |
+| Maven | 3.6 or newer (or run the test from IntelliJ) | `mvn -version` |
+| curl and tar | Any | Already on Mac and Linux |
+| Internet access | Needed once | Downloads Kafka 3.9.0 (about 120 MB) |
+
+On Windows, use `scripts/kraft-setup.bat` and the steps in [KAFKA_SETUP_GUIDE.md](KAFKA_SETUP_GUIDE.md) instead of the `.sh` scripts.
+
+## How to run it
+
+Run these commands from the project folder. Step 1 is needed only the first time; after that, start at step 2.
+
+1. **Install Kafka (first time only).** This downloads Kafka 3.9.0 into a `.kafka/` folder inside the project and prepares its storage.
+
+   ```bash
+   ./scripts/install-kafka.sh
+   ```
+
+   It ends with `Done. Start Kafka with:`.
+2. **Start the Kafka broker.** Open a separate terminal and leave it running. It starts Kafka in KRaft mode, so Zookeeper is not needed.
+
+   ```bash
+   ./scripts/kafka.sh server-start
+   ```
+
+   Wait for the line `Kafka Server started`.
+3. **Check the broker is reachable (optional).**
+
+   ```bash
+   nc -z localhost 9092 && echo "broker up"
+   ```
+4. **Run the test.** In a second terminal:
+
+   ```bash
+   mvn clean test
+   ```
+
+   Or, in IntelliJ, open `KafkaProduceConsumeTest.java` and click the green run arrow next to the class name.
+5. **Read the result.** A pass ends with `Tests run: 1, Failures: 0`. The section "How the test checks the result" below shows the full expected output.
+6. **Stop the broker when you are done.** Press `Ctrl+C` in the broker terminal, or run:
+
+   ```bash
+   ./scripts/kafka.sh server-stop
+   ```
+
+## How it works
+
+Each test run sends one message with a unique key, then waits up to 30 seconds for that exact message to come back. TestNG runs these steps in order:
+
+1. **Set up (`@BeforeMethod`).** The test creates a producer and a consumer. The consumer gets a new group name for every run, `automation-test-group-<random id>`, so nothing remembered from earlier runs affects it. It then subscribes to `automation-test-topic`.
+2. **Build the message.** The key is `test-key-<random id>`, unique to this run. The value is `Hello Kafka Automation`.
+3. **Send it.** The producer sends the message to `automation-test-topic` on `localhost:9092`. The test waits until the broker confirms the message is stored (`acks=all`, up to 3 retries). If the topic does not exist yet, the broker creates it automatically.
+4. **Receive it.** The consumer calls `pollUntil`, which asks the broker for new messages every 0.5 seconds. Because the group is new, it reads the topic from the oldest message (`auto.offset.reset=earliest`).
+5. **Find the right message.** `pollUntil` skips any message whose key is not this run's key, such as messages left by earlier runs. It stops as soon as the matching key arrives, or after 30 seconds.
+6. **Check it.** The test asserts that a message was found and that its key and value match what was sent.
+7. **Clean up (`@AfterMethod`).** The producer and consumer are closed.
+
+## Flow diagram
+
+```mermaid
+flowchart TD
+    A["1. Test setup<br/>creates producer and consumer<br/>fresh consumer group per run"]
+    B["2. Producer sends<br/>key: test-key-{random id}<br/>value: Hello Kafka Automation"]
+    C[("3. Kafka broker localhost:9092<br/>topic: automation-test-topic<br/>stores the key and value")]
+    D["4. Consumer pollUntil<br/>asks every 0.5 s, up to 30 s<br/>reads from the oldest message"]
+    E{"5. Key matches?"}
+    F["6. Test passes<br/>key and value match what was sent"]
+    G["Test fails<br/>no matching key within 30 s"]
+
+    A --> B --> C --> D --> E
+    E -- "yes" --> F
+    E -- "no: not this run's message, poll again" --> D
+    D -- "timeout" --> G
+
+    classDef broker fill:#e3edfb,stroke:#2f6fd6,stroke-width:2px,color:#111
+    classDef pass fill:#e3f4e1,stroke:#2e9e3a,stroke-width:2px,color:#111
+    classDef fail fill:#fbe4e4,stroke:#d63b3b,stroke-width:2px,color:#111
+    class C broker
+    class F pass
+    class G fail
+```
+
+The message goes from the test to the topic and back to the consumer. The consumer keeps polling until it sees this run's key; if none arrives within 30 seconds, the test fails.
+
+## How the test checks the result
+
+The test passes only if the message it sent comes back with the same key and value within 30 seconds.
+
+| Check | Expected | Fails when |
+| --- | --- | --- |
+| Send confirmed | The broker stores the message | The broker is down or unreachable |
+| Message received | A message with this run's key arrives within 30 s | Nothing matching arrives in time: "Did not receive message with key … within PT30S" |
+| Key matches | `test-key-<random id>` (the one just sent) | The key differs |
+| Value matches | `Hello Kafka Automation` | The value differs |
+
+The test also prints what it received. A passing run looks like this (the random id changes each run):
+
+```text
+consumer receives topic: automation-test-topic
+consumer receives key: test-key-59ded2db-7883-4a91-8591-fe7910b97965
+consumer receives value: Hello Kafka Automation
+
+Total tests run: 1, Passes: 1, Failures: 0, Skips: 0
+```
+
+On the very first run you may also see a warning containing `UNKNOWN_TOPIC_OR_PARTITION`. That is normal: the topic did not exist yet, and the broker creates it within a second.
+
+**Check by hand (optional).** With the broker running, you can list the stored messages and their keys:
+
+```bash
+./scripts/kafka.sh console-consumer --bootstrap-server localhost:9092 \
+  --topic automation-test-topic --from-beginning \
+  --property print.key=true --timeout-ms 5000
+```
+
+## Troubleshooting
+
+| Problem | Likely cause | Fix |
+| --- | --- | --- |
+| `Kafka not found at …/.kafka` | Kafka is not installed yet | Run `./scripts/install-kafka.sh` |
+| Install script stops with `Download failed` | No internet, or the download address is unavailable | Check your connection and run the script again |
+| Test hangs, then fails with `Did not receive message with key …` | The broker is not running | Start it with `./scripts/kafka.sh server-start` and wait for `Kafka Server started` |
+| `Connection to node -1 (localhost:9092) could not be established` | Same as above, or the broker uses another port | Start the broker, or change `DEFAULT_BOOTSTRAP_SERVERS` in `KafkaConfig.java` |
+| `mvn: command not found` | Maven is not installed | Install Maven, or run the test from IntelliJ |
+| IntelliJ cannot find `KafkaProducerHelper` | The project is not loaded as Maven | Right-click `pom.xml`, then Maven, then Reload Project |
+| Broker will not start after a computer restart | Its storage in `/tmp/kraft-combined-logs` was cleared | Run `KAFKA_HOME=$PWD/.kafka ./scripts/kraft-setup.sh` once, then start the broker again |
