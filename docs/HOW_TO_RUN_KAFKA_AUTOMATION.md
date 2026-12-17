@@ -1,4 +1,4 @@
-what# Kafka automation framework: how to run and how it works
+# Kafka automation framework: how to run and how it works
 
 ## What this framework does
 
@@ -255,7 +255,8 @@ To add your own event type, copy `OrderEvent` (a class with a no-argument constr
 | --- | --- | --- |
 | `Kafka not found at …/.kafka` | Kafka is not installed yet | Run `./scripts/install-kafka.sh` |
 | Install script stops with `Download failed` | No internet, or the download address is unavailable | Check your connection and run the script again |
-| Test hangs, then fails with `Did not receive message with key …` | The broker is not running | Start it with `./scripts/kafka.sh server-start` and wait for `Kafka Server started` |
+| Tests fail within seconds with `No Kafka broker is reachable at localhost:9092` | No Docker, and the local broker is not running | Start it with `./scripts/kafka.sh server-start` and wait for `Kafka Server started`, or start Docker |
+| A test fails with `Did not receive message with key …` | The broker is up but the message never arrived within 30 s | Check the broker log for errors; make sure the test and the consumer use the same topic |
 | `Connection to node -1 (localhost:9092) could not be established` | Same as above, or the broker uses another port | Start the broker, or change `DEFAULT_BOOTSTRAP_SERVERS` in `KafkaConfig.java` |
 | `Could not find a valid Docker environment` | `-Dkafka.mode=container` was used but Docker is not running | Start Docker (`docker info` should work), or drop the flag to fall back to the local broker |
 | First Docker run is slow | The `apache/kafka:3.9.0` image is downloading | Wait; later runs reuse the image and start in a few seconds |
