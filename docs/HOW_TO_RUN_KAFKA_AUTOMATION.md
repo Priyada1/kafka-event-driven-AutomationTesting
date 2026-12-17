@@ -2,16 +2,20 @@ what# Kafka automation framework: how to run and how it works
 
 ## What this framework does
 
-The framework checks that Kafka works end to end: it sends one message to a topic and confirms the same message comes back out. It is a Java project that uses Maven, TestNG and the Kafka client library (`kafka-clients` 3.7.0).
+The framework checks that Kafka works end to end: it sends messages to a topic and confirms the same messages come back out. It covers a plain text message, and a business event (an order) sent as JSON with headers. It is a Java project that uses Maven, TestNG, the Kafka client library (`kafka-clients` 3.7.0) and Jackson for JSON.
 
-Four files do the work:
+These files do the work:
 
 | Part | File | Job |
 | --- | --- | --- |
 | Settings | `src/main/java/com/kafka/automation/config/KafkaConfig.java` | Holds the broker address (`localhost:9092`) and the producer and consumer settings |
-| Producer helper | `src/main/java/com/kafka/automation/KafkaProducerHelper.java` | Sends a message (a key and a value) to a topic |
-| Consumer helper | `src/main/java/com/kafka/automation/KafkaConsumerHelper.java` | Reads messages from a topic and waits until the expected one arrives |
-| Test | `src/test/java/com/kafka/automation/KafkaProduceConsumeTest.java` | Uses the two helpers to send, receive and check one message |
+| Producer helper | `src/main/java/com/kafka/automation/KafkaProducerHelper.java` | Sends a message (a key, a value and optional headers) to a topic; `sendJson` sends an event object as JSON |
+| Consumer helper | `src/main/java/com/kafka/automation/KafkaConsumerHelper.java` | Reads messages from a topic, waits until the expected one arrives, and reads headers |
+| JSON helper | `src/main/java/com/kafka/automation/KafkaJson.java` | Turns event objects into JSON and back; rejects JSON with unknown fields |
+| Order event | `src/main/java/com/kafka/automation/model/OrderEvent.java` | Example business event: `orderId`, `customerId`, `amount`, `currency`, `status` |
+| Broker choice | `src/test/java/com/kafka/automation/support/KafkaTestEnvironment.java` | Starts a Kafka container if Docker is available, otherwise uses `localhost:9092` |
+| Text message test | `src/test/java/com/kafka/automation/KafkaProduceConsumeTest.java` | Sends, receives and checks one text message |
+| Order event tests | `src/test/java/com/kafka/automation/OrderEventTest.java` | Sends an `OrderEvent` as JSON with headers and checks the object, the JSON fields and the headers |
 
 **Key words used in this document**
 
@@ -20,6 +24,7 @@ Four files do the work:
 - **Key and value:** each message has a key (a label) and a value (the content).
 - **Producer:** the code that sends messages. **Consumer:** the code that reads them.
 - **Consumer group:** a name the consumer uses so Kafka can remember how far it has read.
+- **Header:** a small name and value pair sent alongside a message, outside its value. Services use headers such as `correlationId` (to trace one request across services) and `eventType` (to know what kind of event it is without reading the value).
 
 ## What the Kafka broker does
 
@@ -128,7 +133,7 @@ The code for this is in `src/test/java/com/kafka/automation/support/KafkaTestEnv
    ```
 
    Or, in IntelliJ, open `KafkaProduceConsumeTest.java` and click the green run arrow next to the class name.
-5. **Read the result.** A pass ends with `Tests run: 1, Failures: 0`. The section "How the test checks the result" below shows the full expected output.
+5. **Read the result.** A pass ends with `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS` (1 text message test and 4 order event tests). The section "How the test checks the result" below shows the full expected output.
 6. **Stop the broker when you are done.** Press `Ctrl+C` in the broker terminal, or run:
 
    ```bash
@@ -204,6 +209,45 @@ On the very first run you may also see a warning containing `UNKNOWN_TOPIC_OR_PA
   --topic automation-test-topic --from-beginning \
   --property print.key=true --timeout-ms 5000
 ```
+
+## Order event tests: JSON and headers
+
+`OrderEventTest` tests what real services send: a business event as JSON, with headers. Each test sends an `OrderEvent` to `orders-test-topic`, using the order id as the message key so only that test's message matches.
+
+The event looks like this on the topic:
+
+| Part | Example |
+| --- | --- |
+| Key | `ord-<random id>` (the order id) |
+| Value (JSON) | `{"orderId":"ord-…","customerId":"cust-42","amount":149.99,"currency":"USD","status":"PLACED"}` |
+| Header `correlationId` | a random id per request, e.g. `188a52fb-6e4b-400e-b305-adf0908e1edb` |
+| Header `eventType` | `OrderPlaced` |
+| Header `contentType` | `application/json` |
+
+| Test | What it checks | Fails when |
+| --- | --- | --- |
+| `orderEventArrivesUnchanged` | The JSON read back into an `OrderEvent` equals the one sent, and the key is the order id | Any field is lost or changed on the way |
+| `orderEventMatchesJsonContract` | The JSON has exactly the fields `orderId`, `customerId`, `amount`, `currency`, `status`, in that order; `amount` is a number, not a string | A field is renamed, added, removed or changes type, which would break consumers |
+| `headersArriveWithTheMessage` | `correlationId` comes back unchanged; `eventType` is `OrderPlaced`; `contentType` is `application/json`; a header that was not sent is missing | A header is dropped or changed |
+| `unknownJsonFieldIsRejected` | JSON with an extra field (`discountCode`) is refused when read as an `OrderEvent` | The reader silently ignores fields it does not know |
+
+A passing run prints lines like these:
+
+```text
+consumer receives order: OrderEvent{orderId=ord-d3cda8e4-…, customerId=cust-42, amount=149.99, currency=USD, status=PLACED}
+consumer receives JSON: {"orderId":"ord-e5e87360-…","customerId":"cust-42","amount":149.99,"currency":"USD","status":"PLACED"}
+consumer receives headers: correlationId=188a52fb-6e4b-400e-b305-adf0908e1edb, eventType=OrderPlaced, contentType=application/json
+```
+
+To see the stored events with their headers by hand:
+
+```bash
+./scripts/kafka.sh console-consumer --bootstrap-server localhost:9092 \
+  --topic orders-test-topic --from-beginning \
+  --property print.key=true --property print.headers=true --timeout-ms 5000
+```
+
+To add your own event type, copy `OrderEvent` (a class with a no-argument constructor, getters and setters), send it with `producer.sendJson(topic, key, event, headers)`, and read it back with `KafkaJson.fromJson(record.value(), YourEvent.class)`.
 
 ## Troubleshooting
 

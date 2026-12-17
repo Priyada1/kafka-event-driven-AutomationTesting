@@ -4,9 +4,11 @@ import com.kafka.automation.config.KafkaConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -64,6 +66,18 @@ public class KafkaConsumerHelper implements AutoCloseable {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Value of a message header as text (UTF-8), or null if the header is missing.
+     * If the header appears more than once, the last one wins, as Kafka clients usually treat it.
+     */
+    public static String header(ConsumerRecord<?, ?> record, String name) {
+        Header header = record.headers().lastHeader(name);
+        if (header == null || header.value() == null) {
+            return null;
+        }
+        return new String(header.value(), StandardCharsets.UTF_8);
     }
 
     @Override

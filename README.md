@@ -66,8 +66,10 @@ Choose the broker with `-Dkafka.mode=auto|container|external` (default `auto`), 
 
 ## Usage
 
-- **KafkaProducerHelper**: send String key/value messages to a topic.
-- **KafkaConsumerHelper**: subscribe to a topic and poll for records.
+- **KafkaProducerHelper**: send String key/value messages to a topic, optionally with headers; `sendJson` sends an event object as JSON.
+- **KafkaConsumerHelper**: subscribe to a topic, poll until an expected record arrives (`pollUntil`), and read headers (`header`).
+- **KafkaJson**: convert event objects to JSON and back; rejects unknown fields so contract changes fail tests.
+- **OrderEvent**: example business event used by `OrderEventTest` (JSON value plus `correlationId`, `eventType` and `contentType` headers).
 - **KafkaConfig**: shared producer/consumer settings; works with both Zookeeper and KRaft.
 
 Tests are written with **TestNG** (`@Test`, `@BeforeMethod`, `@AfterMethod`). Run with `mvn test` or via your IDE’s TestNG support.

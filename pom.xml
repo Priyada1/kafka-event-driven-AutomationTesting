@@ -18,6 +18,7 @@
         <kafka.version>3.6.1</kafka.version>
         <testng.version>7.8.0</testng.version>
         <testcontainers.version>1.21.4</testcontainers.version>
+        <jackson.version>2.23.1</jackson.version>
     </properties>
 
     <dependencies>
@@ -28,6 +29,14 @@
             <groupId>org.apache.kafka</groupId>
             <artifactId>kafka-clients</artifactId>
             <version>3.7.0</version>
+        </dependency>
+
+        <!-- Jackson: turns event objects (e.g. OrderEvent) into JSON message values and back.
+             Stays on 2.x because Jackson 3 needs Java 17. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
         </dependency>
 
         <!-- SLF4J + Logback for logging -->
