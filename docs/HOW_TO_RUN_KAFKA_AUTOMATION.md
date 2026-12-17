@@ -1,4 +1,4 @@
-# Kafka automation framework: how to run and how it works
+what# Kafka automation framework: how to run and how it works
 
 ## What this framework does
 
@@ -20,6 +20,49 @@ Four files do the work:
 - **Key and value:** each message has a key (a label) and a value (the content).
 - **Producer:** the code that sends messages. **Consumer:** the code that reads them.
 - **Consumer group:** a name the consumer uses so Kafka can remember how far it has read.
+
+## What the Kafka broker does
+
+The broker is the server in the middle: the producer sends messages to it, it stores them, and the consumer reads them from it. The producer and consumer never talk to each other directly, so the test cannot pass unless the broker is running.
+
+```
+KafkaProducerHelper ──send──► Broker (localhost:9092) ──poll──► KafkaConsumerHelper
+                               stores automation-test-topic
+                               remembers each group's position
+```
+
+| Job | What it means | Where you see it in this project |
+| --- | --- | --- |
+| Receives messages | Takes each message from a producer and adds it to the right topic | `KafkaProducerHelper.send(...)` |
+| Stores them on disk | Keeps messages in order, even after they have been read | Stored in `/tmp/kraft-combined-logs`; messages from earlier runs stay in the topic |
+| Organizes topics | Splits a topic into partitions and gives each message a numbered position (its offset) | Creates `automation-test-topic` on first use, which causes the one-time `UNKNOWN_TOPIC_OR_PARTITION` warning |
+| Confirms writes | Replies only once the message is safely stored | `acks=all`; the test waits for this with `sendFuture.get()` |
+| Serves consumers | Returns the messages after a given offset whenever a consumer polls | `pollUntil` polls every 0.5 seconds |
+| Remembers each consumer group's position | Saves how far each group has read (its committed offset) | Why the test uses a new group every run: a reused group would start where the last run stopped |
+| Manages the cluster | Keeps the cluster's own records, such as which topics exist | Runs in KRaft mode, so no separate Zookeeper server is needed |
+
+This project runs a single broker on your own computer. In production there are usually three or more brokers, each holding copies of the data, so the others keep working if one fails.
+
+## What KRaft is
+
+KRaft is how Kafka keeps track of its own cluster without a separate system. The name comes from "Kafka Raft", after Raft, a standard method for getting several servers to agree on shared data.
+
+Before KRaft, a Kafka cluster also needed **Zookeeper**, a separate program that kept the cluster's records: which brokers are running, which topics exist, and which broker leads each partition. With KRaft, some Kafka nodes act as **controllers** and keep those records themselves. One server can be both a broker and a controller, which is how this project runs.
+
+| | Zookeeper mode | KRaft mode |
+| --- | --- | --- |
+| Programs to run | Kafka plus Zookeeper | Kafka only |
+| Who keeps cluster records | Zookeeper | Kafka's own controllers |
+| Setup | Two configs, two processes | One config, one process |
+| Status | Deprecated, removed in Kafka 4.0 | Default since Kafka 3.3 |
+
+How KRaft shows up in this project:
+
+- `./scripts/kafka.sh server-start` uses `config/kraft/server.properties`, so the broker runs in KRaft mode with no Zookeeper.
+- `install-kafka.sh` runs a one-time KRaft step, `kafka-storage.sh format` with a cluster ID. It prepares the storage folder `/tmp/kraft-combined-logs`. "Combined" means one process is both broker and controller.
+- If `/tmp` is cleared, the broker will not start until that format step runs again (see the last row of [Troubleshooting](#troubleshooting)).
+
+The test code is the same in both modes: it connects to `localhost:9092` either way.
 
 ## Before you start
 
